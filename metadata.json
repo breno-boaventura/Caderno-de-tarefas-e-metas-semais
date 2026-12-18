@@ -1,0 +1,6 @@
+{
+  "name": "Caderno Semanal",
+  "description": "Lista de tarefas e metas semanais com renovação automática, tipografia grande e paletas de cores personalizáveis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

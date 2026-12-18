@@ -1,0 +1,148 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidTheme(theme) {
+      return theme is map
+        && theme.keys().hasAll(['presetId', 'backgroundColor', 'surfaceColor', 'textColor', 'accentColor'])
+        && theme.keys().hasOnly(['presetId', 'backgroundColor', 'surfaceColor', 'textColor', 'accentColor'])
+        && theme.presetId is string && theme.presetId.size() >= 1 && theme.presetId.size() <= 40 && theme.presetId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidHexColor(theme.backgroundColor)
+        && isValidHexColor(theme.surfaceColor)
+        && isValidHexColor(theme.textColor)
+        && isValidHexColor(theme.accentColor);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'resetDayOfWeek', 'lastResetCycleKey', 'theme', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'resetDayOfWeek', 'lastResetCycleKey', 'theme', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+        && data.resetDayOfWeek is int && data.resetDayOfWeek >= 0 && data.resetDayOfWeek <= 6
+        && data.lastResetCycleKey is string && data.lastResetCycleKey.size() == 10 && data.lastResetCycleKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidTheme(data.theme)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklyItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'kind', 'scope', 'isRecurring', 'completed', 'currentCount', 'targetCount', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'kind', 'scope', 'isRecurring', 'completed', 'currentCount', 'targetCount', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.kind in ['task', 'goal']
+        && data.scope in ['this_week', 'next_week']
+        && data.isRecurring is bool
+        && data.completed is bool
+        && data.currentCount is int && data.currentCount >= 0 && data.currentCount <= 1000
+        && data.targetCount is int && data.targetCount >= 1 && data.targetCount <= 1000
+        && (data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0 && data.sortOrder <= 10000000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && (resource == null || existing().uid == request.auth.uid);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: UpdateResetDay
+          incoming().diff(existing()).affectedKeys().hasOnly(['resetDayOfWeek', 'updatedAt'])
+          // Action: UpdateCycleReset
+          || incoming().diff(existing()).affectedKeys().hasOnly(['lastResetCycleKey', 'updatedAt'])
+          // Action: UpdateTheme
+          || incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt'])
+          // Action: UpdateSettingsAndCycle
+          || incoming().diff(existing()).affectedKeys().hasOnly(['resetDayOfWeek', 'lastResetCycleKey', 'theme', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      // --- Subcollection: /users/{userId}/items/{itemId} ---
+      match /items/{itemId} {
+        allow get: if isValidId(userId)
+          && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && isValidWeeklyItem(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && isValidWeeklyItem(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: ToggleOrProgress
+            incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'currentCount', 'updatedAt'])
+            // Action: CycleRollover
+            || incoming().diff(existing()).affectedKeys().hasOnly(['scope', 'completed', 'currentCount', 'updatedAt'])
+            // Action: EditDetails
+            || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'kind', 'scope', 'isRecurring', 'targetCount', 'currentCount', 'completed', 'sortOrder', 'updatedAt'])
+          );
+
+        allow delete: if isValidId(userId)
+          && isValidId(itemId)
+          && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

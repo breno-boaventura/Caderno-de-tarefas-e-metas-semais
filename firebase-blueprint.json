@@ -1,0 +1,138 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences for weekly renewal day, active cycle tracking, and customizable color theme.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "resetDayOfWeek": {
+          "type": "integer",
+          "description": "Day of week (0=Sunday through 6=Saturday) when recurring items renew and next week items promote."
+        },
+        "lastResetCycleKey": {
+          "type": "string",
+          "description": "ISO date string (YYYY-MM-DD) representing the start of the active weekly cycle.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "theme": {
+          "type": "object",
+          "description": "User-selected or customized color palette tokens."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "resetDayOfWeek",
+        "lastResetCycleKey",
+        "theme",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeeklyItem": {
+      "title": "WeeklyItem",
+      "description": "A weekly task (checkable) or weekly goal (numeric progress counter) belonging to a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase user UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Clear display text for the task or goal.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["task", "goal"],
+          "description": "Whether the item is a binary task or a counted weekly goal."
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["this_week", "next_week"],
+          "description": "Whether the item appears in the current execution view or is queued for next week."
+        },
+        "isRecurring": {
+          "type": "boolean",
+          "description": "If true, automatically resets on the user's configured weekly renewal day."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Completion state of the task or goal."
+        },
+        "currentCount": {
+          "type": "integer",
+          "description": "Current progress count for weekly goals."
+        },
+        "targetCount": {
+          "type": "integer",
+          "description": "Target count for weekly goals (1 for standard tasks)."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Client ordering timestamp/rank."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "kind",
+        "scope",
+        "isRecurring",
+        "completed",
+        "currentCount",
+        "targetCount",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Stores user weekly renewal settings and personalized color theme."
+    },
+    "/users/{userId}/items/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/WeeklyItem"
+      },
+      "description": "Stores weekly tasks and goals for the authenticated user."
+    }
+  }
+}
